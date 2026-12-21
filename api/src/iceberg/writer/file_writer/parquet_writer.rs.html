@@ -978,7 +978,7 @@
 <a href=#978 id=978 data-nosnippet>978</a>        Array, ArrayRef, BooleanArray, Decimal128Array, Float32Array, Float64Array, Int32Array,
 <a href=#979 id=979 data-nosnippet>979</a>        Int64Array, ListArray, MapArray, RecordBatch, StructArray,
 <a href=#980 id=980 data-nosnippet>980</a>    };
-<a href=#981 id=981 data-nosnippet>981</a>    <span class="kw">use </span>arrow_buffer::OffsetBuffer;
+<a href=#981 id=981 data-nosnippet>981</a>    <span class="kw">use </span>arrow_buffer::{NullBuffer, OffsetBuffer};
 <a href=#982 id=982 data-nosnippet>982</a>    <span class="kw">use </span>arrow_schema::{DataType, Field, Fields, SchemaRef <span class="kw">as </span>ArrowSchemaRef};
 <a href=#983 id=983 data-nosnippet>983</a>    <span class="kw">use </span>arrow_select::concat::concat_batches;
 <a href=#984 id=984 data-nosnippet>984</a>    <span class="kw">use </span>futures::TryStreamExt;
@@ -3857,5 +3857,117 @@
 <a href=#3857 id=3857 data-nosnippet>3857</a>        <span class="macro">assert_eq!</span>(<span class="kw-2">*</span>data_file.nan_value_counts(), HashMap::new());
 <a href=#3858 id=3858 data-nosnippet>3858</a>        <span class="prelude-val">Ok</span>(())
 <a href=#3859 id=3859 data-nosnippet>3859</a>    }
-<a href=#3860 id=3860 data-nosnippet>3860</a>}
+<a href=#3860 id=3860 data-nosnippet>3860</a>
+<a href=#3861 id=3861 data-nosnippet>3861</a>    <span class="kw">fn </span>string_list_test_schema() -&gt; (SchemaRef, ArrowSchemaRef) {
+<a href=#3862 id=3862 data-nosnippet>3862</a>        <span class="kw">let </span>schema = Arc::new(
+<a href=#3863 id=3863 data-nosnippet>3863</a>            Schema::builder()
+<a href=#3864 id=3864 data-nosnippet>3864</a>                .with_fields(<span class="macro">vec!</span>[
+<a href=#3865 id=3865 data-nosnippet>3865</a>                    NestedField::optional(
+<a href=#3866 id=3866 data-nosnippet>3866</a>                        <span class="number">0</span>,
+<a href=#3867 id=3867 data-nosnippet>3867</a>                        <span class="string">"col0"</span>,
+<a href=#3868 id=3868 data-nosnippet>3868</a>                        Type::List(ListType::new(
+<a href=#3869 id=3869 data-nosnippet>3869</a>                            NestedField::optional(
+<a href=#3870 id=3870 data-nosnippet>3870</a>                                <span class="number">1</span>,
+<a href=#3871 id=3871 data-nosnippet>3871</a>                                <span class="string">"element"</span>,
+<a href=#3872 id=3872 data-nosnippet>3872</a>                                Type::Primitive(PrimitiveType::String),
+<a href=#3873 id=3873 data-nosnippet>3873</a>                            )
+<a href=#3874 id=3874 data-nosnippet>3874</a>                            .into(),
+<a href=#3875 id=3875 data-nosnippet>3875</a>                        )),
+<a href=#3876 id=3876 data-nosnippet>3876</a>                    )
+<a href=#3877 id=3877 data-nosnippet>3877</a>                    .into(),
+<a href=#3878 id=3878 data-nosnippet>3878</a>                ])
+<a href=#3879 id=3879 data-nosnippet>3879</a>                .build()
+<a href=#3880 id=3880 data-nosnippet>3880</a>                .unwrap(),
+<a href=#3881 id=3881 data-nosnippet>3881</a>        );
+<a href=#3882 id=3882 data-nosnippet>3882</a>        <span class="kw">let </span>arrow_schema = Arc::new(schema_to_arrow_schema(<span class="kw-2">&amp;</span>schema).unwrap());
+<a href=#3883 id=3883 data-nosnippet>3883</a>        (schema, arrow_schema)
+<a href=#3884 id=3884 data-nosnippet>3884</a>    }
+<a href=#3885 id=3885 data-nosnippet>3885</a>
+<a href=#3886 id=3886 data-nosnippet>3886</a>    <span class="kw">async fn </span>write_string_list_file(
+<a href=#3887 id=3887 data-nosnippet>3887</a>        schema: SchemaRef,
+<a href=#3888 id=3888 data-nosnippet>3888</a>        arrow_schema: ArrowSchemaRef,
+<a href=#3889 id=3889 data-nosnippet>3889</a>        list: ListArray,
+<a href=#3890 id=3890 data-nosnippet>3890</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;DataFile&gt; {
+<a href=#3891 id=3891 data-nosnippet>3891</a>        <span class="kw">let </span>temp_dir = TempDir::new().unwrap();
+<a href=#3892 id=3892 data-nosnippet>3892</a>        <span class="kw">let </span>file_io = FileIO::new_with_fs();
+<a href=#3893 id=3893 data-nosnippet>3893</a>        <span class="kw">let </span>output_file = file_io.new_output(
+<a href=#3894 id=3894 data-nosnippet>3894</a>            temp_dir
+<a href=#3895 id=3895 data-nosnippet>3895</a>                .path()
+<a href=#3896 id=3896 data-nosnippet>3896</a>                .join(<span class="string">"string-list.parquet"</span>)
+<a href=#3897 id=3897 data-nosnippet>3897</a>                .to_str()
+<a href=#3898 id=3898 data-nosnippet>3898</a>                .unwrap()
+<a href=#3899 id=3899 data-nosnippet>3899</a>                .to_string(),
+<a href=#3900 id=3900 data-nosnippet>3900</a>        )<span class="question-mark">?</span>;
+<a href=#3901 id=3901 data-nosnippet>3901</a>        <span class="kw">let </span>batch = RecordBatch::try_new(arrow_schema, <span class="macro">vec!</span>[Arc::new(list) <span class="kw">as </span>ArrayRef])<span class="question-mark">?</span>;
+<a href=#3902 id=3902 data-nosnippet>3902</a>        <span class="kw">let </span><span class="kw-2">mut </span>writer = ParquetWriterBuilder::new(WriterProperties::builder().build(), schema)
+<a href=#3903 id=3903 data-nosnippet>3903</a>            .build(output_file)
+<a href=#3904 id=3904 data-nosnippet>3904</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#3905 id=3905 data-nosnippet>3905</a>        writer.write(<span class="kw-2">&amp;</span>batch).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#3906 id=3906 data-nosnippet>3906</a>        <span class="prelude-val">Ok</span>(writer
+<a href=#3907 id=3907 data-nosnippet>3907</a>            .close()
+<a href=#3908 id=3908 data-nosnippet>3908</a>            .<span class="kw">await</span><span class="question-mark">?
+<a href=#3909 id=3909 data-nosnippet>3909</a>            </span>.into_iter()
+<a href=#3910 id=3910 data-nosnippet>3910</a>            .next()
+<a href=#3911 id=3911 data-nosnippet>3911</a>            .unwrap()
+<a href=#3912 id=3912 data-nosnippet>3912</a>            .content(DataContentType::Data)
+<a href=#3913 id=3913 data-nosnippet>3913</a>            .partition(Struct::empty())
+<a href=#3914 id=3914 data-nosnippet>3914</a>            .partition_spec_id(<span class="number">0</span>)
+<a href=#3915 id=3915 data-nosnippet>3915</a>            .build()<span class="question-mark">?</span>)
+<a href=#3916 id=3916 data-nosnippet>3916</a>    }
+<a href=#3917 id=3917 data-nosnippet>3917</a>
+<a href=#3918 id=3918 data-nosnippet>3918</a>    <span class="kw">fn </span>assert_list_leaf_has_no_counts(data_file: <span class="kw-2">&amp;</span>DataFile) {
+<a href=#3919 id=3919 data-nosnippet>3919</a>        <span class="macro">assert_eq!</span>(<span class="kw-2">*</span>data_file.value_counts(), HashMap::new());
+<a href=#3920 id=3920 data-nosnippet>3920</a>        <span class="macro">assert_eq!</span>(<span class="kw-2">*</span>data_file.null_value_counts(), HashMap::new());
+<a href=#3921 id=3921 data-nosnippet>3921</a>        <span class="macro">assert_eq!</span>(<span class="kw-2">*</span>data_file.nan_value_counts(), HashMap::new());
+<a href=#3922 id=3922 data-nosnippet>3922</a>        <span class="macro">assert!</span>(data_file.column_sizes().contains_key(<span class="kw-2">&amp;</span><span class="number">1</span>));
+<a href=#3923 id=3923 data-nosnippet>3923</a>    }
+<a href=#3924 id=3924 data-nosnippet>3924</a>
+<a href=#3925 id=3925 data-nosnippet>3925</a>    <span class="attr">#[tokio::test]
+<a href=#3926 id=3926 data-nosnippet>3926</a>    </span><span class="kw">async fn </span>test_list_metrics_ignore_values_without_rows() -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
+<a href=#3927 id=3927 data-nosnippet>3927</a>        <span class="kw">let </span>(schema, arrow_schema) = string_list_test_schema();
+<a href=#3928 id=3928 data-nosnippet>3928</a>        <span class="kw">let </span>DataType::List(element_field) = arrow_schema.field(<span class="number">0</span>).data_type() <span class="kw">else </span>{
+<a href=#3929 id=3929 data-nosnippet>3929</a>            <span class="macro">unreachable!</span>()
+<a href=#3930 id=3930 data-nosnippet>3930</a>        };
+<a href=#3931 id=3931 data-nosnippet>3931</a>
+<a href=#3932 id=3932 data-nosnippet>3932</a>        <span class="comment">// The null row owns "00" and "zz" in the child array. The writer must not report them.
+<a href=#3933 id=3933 data-nosnippet>3933</a>        </span><span class="kw">let </span>null_slot_list = ListArray::new(
+<a href=#3934 id=3934 data-nosnippet>3934</a>            element_field.clone(),
+<a href=#3935 id=3935 data-nosnippet>3935</a>            OffsetBuffer::from_lengths([<span class="number">2</span>, <span class="number">0</span>, <span class="number">2</span>, <span class="number">2</span>]),
+<a href=#3936 id=3936 data-nosnippet>3936</a>            Arc::new(arrow_array::StringArray::from(<span class="macro">vec!</span>[
+<a href=#3937 id=3937 data-nosnippet>3937</a>                <span class="prelude-val">Some</span>(<span class="string">"a"</span>),
+<a href=#3938 id=3938 data-nosnippet>3938</a>                <span class="prelude-val">Some</span>(<span class="string">"b"</span>),
+<a href=#3939 id=3939 data-nosnippet>3939</a>                <span class="prelude-val">Some</span>(<span class="string">"00"</span>),
+<a href=#3940 id=3940 data-nosnippet>3940</a>                <span class="prelude-val">Some</span>(<span class="string">"zz"</span>),
+<a href=#3941 id=3941 data-nosnippet>3941</a>                <span class="prelude-val">Some</span>(<span class="string">"c"</span>),
+<a href=#3942 id=3942 data-nosnippet>3942</a>                <span class="prelude-val">None</span>,
+<a href=#3943 id=3943 data-nosnippet>3943</a>            ])),
+<a href=#3944 id=3944 data-nosnippet>3944</a>            <span class="prelude-val">Some</span>(NullBuffer::from(<span class="macro">vec!</span>[<span class="bool-val">true</span>, <span class="bool-val">true</span>, <span class="bool-val">false</span>, <span class="bool-val">true</span>])),
+<a href=#3945 id=3945 data-nosnippet>3945</a>        );
+<a href=#3946 id=3946 data-nosnippet>3946</a>        <span class="kw">let </span>data_file =
+<a href=#3947 id=3947 data-nosnippet>3947</a>            write_string_list_file(schema.clone(), arrow_schema.clone(), null_slot_list).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#3948 id=3948 data-nosnippet>3948</a>        assert_list_leaf_has_no_counts(<span class="kw-2">&amp;</span>data_file);
+<a href=#3949 id=3949 data-nosnippet>3949</a>        <span class="macro">assert_eq!</span>(data_file.lower_bounds().get(<span class="kw-2">&amp;</span><span class="number">1</span>), <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>Datum::string(<span class="string">"a"</span>)));
+<a href=#3950 id=3950 data-nosnippet>3950</a>        <span class="macro">assert_eq!</span>(data_file.upper_bounds().get(<span class="kw-2">&amp;</span><span class="number">1</span>), <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>Datum::string(<span class="string">"c"</span>)));
+<a href=#3951 id=3951 data-nosnippet>3951</a>
+<a href=#3952 id=3952 data-nosnippet>3952</a>        <span class="comment">// The child array also holds "00" and "zz" outside the sliced rows.
+<a href=#3953 id=3953 data-nosnippet>3953</a>        </span><span class="kw">let </span>sliced_list = ListArray::new(
+<a href=#3954 id=3954 data-nosnippet>3954</a>            element_field.clone(),
+<a href=#3955 id=3955 data-nosnippet>3955</a>            OffsetBuffer::from_lengths([<span class="number">2</span>, <span class="number">3</span>]),
+<a href=#3956 id=3956 data-nosnippet>3956</a>            Arc::new(arrow_array::StringArray::from(<span class="macro">vec!</span>[
+<a href=#3957 id=3957 data-nosnippet>3957</a>                <span class="prelude-val">Some</span>(<span class="string">"00"</span>),
+<a href=#3958 id=3958 data-nosnippet>3958</a>                <span class="prelude-val">Some</span>(<span class="string">"zz"</span>),
+<a href=#3959 id=3959 data-nosnippet>3959</a>                <span class="prelude-val">Some</span>(<span class="string">"a"</span>),
+<a href=#3960 id=3960 data-nosnippet>3960</a>                <span class="prelude-val">Some</span>(<span class="string">"b"</span>),
+<a href=#3961 id=3961 data-nosnippet>3961</a>                <span class="prelude-val">Some</span>(<span class="string">"c"</span>),
+<a href=#3962 id=3962 data-nosnippet>3962</a>            ])),
+<a href=#3963 id=3963 data-nosnippet>3963</a>            <span class="prelude-val">None</span>,
+<a href=#3964 id=3964 data-nosnippet>3964</a>        )
+<a href=#3965 id=3965 data-nosnippet>3965</a>        .slice(<span class="number">1</span>, <span class="number">1</span>);
+<a href=#3966 id=3966 data-nosnippet>3966</a>        <span class="kw">let </span>data_file = write_string_list_file(schema, arrow_schema, sliced_list).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#3967 id=3967 data-nosnippet>3967</a>        assert_list_leaf_has_no_counts(<span class="kw-2">&amp;</span>data_file);
+<a href=#3968 id=3968 data-nosnippet>3968</a>        <span class="macro">assert_eq!</span>(data_file.lower_bounds().get(<span class="kw-2">&amp;</span><span class="number">1</span>), <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>Datum::string(<span class="string">"a"</span>)));
+<a href=#3969 id=3969 data-nosnippet>3969</a>        <span class="macro">assert_eq!</span>(data_file.upper_bounds().get(<span class="kw-2">&amp;</span><span class="number">1</span>), <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>Datum::string(<span class="string">"c"</span>)));
+<a href=#3970 id=3970 data-nosnippet>3970</a>        <span class="prelude-val">Ok</span>(())
+<a href=#3971 id=3971 data-nosnippet>3971</a>    }
+<a href=#3972 id=3972 data-nosnippet>3972</a>}
 </code></pre></div></section></main></body></html>
